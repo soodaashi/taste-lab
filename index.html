@@ -1,0 +1,2018 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>취향실험실 | 작은 경험으로 나를 알아가는 취향 실험</title>
+<meta name="description" content="작은 경험으로 나를 알아가는 취향 실험 - 취향 질문에 답하고 나에게 맞는 작은 경험을 찾아보세요." />
+
+<!-- Pretendard 폰트 -->
+<link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css" />
+
+<!-- Tailwind CSS (CDN) -->
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ["Pretendard", "-apple-system", "BlinkMacSystemFont", "sans-serif"],
+        },
+      },
+    },
+  };
+</script>
+
+<!-- React 18 (CDN) -->
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+
+<!-- Babel standalone: 브라우저에서 바로 JSX 변환 (빌드 과정 없이 단일 파일로 배포하기 위함) -->
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<style>
+  html, body { margin: 0; padding: 0; background: #f5f5f5; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif; }
+  #root { min-height: 100vh; }
+  .line-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/plain" id="app-source">
+const { useState, useEffect, useMemo } = React;
+
+/* ------------------------------------------------------------------ */
+/* 0. 아이콘 (lucide-react 대신 순수 SVG로 직접 구현, 외부 아이콘 라이브러리 의존 없음) */
+/* ------------------------------------------------------------------ */
+
+const ICON_PATHS = {
+  chevronLeft: <polyline points="15 18 9 12 15 6" />,
+  home: <path d="M3 10.5 12 3l9 7.5M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />,
+  compass: <><circle cx="12" cy="12" r="9" /><polygon points="15.5 8.5 13.2 13.2 8.5 15.5 10.8 10.8 15.5 8.5" fill="currentColor" stroke="none" /></>,
+  notebook: <><rect x="4" y="3" width="16" height="18" rx="2" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="9" y1="12" x2="15" y2="12" /><line x1="9" y1="16" x2="12.5" y2="16" /></>,
+  sparkles: <path d="M12 2.5 13.8 8.2 19.5 10 13.8 11.8 12 17.5 10.2 11.8 4.5 10 10.2 8.2Z" fill="currentColor" stroke="currentColor" strokeLinejoin="round" />,
+  clock: <><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15.5 14" /></>,
+  mapPin: <><path d="M19 10c0 5.5-7 11-7 11s-7-5.5-7-11a7 7 0 0 1 14 0Z" /><circle cx="12" cy="10" r="2.5" /></>,
+  wallet: <><path d="M20 7H5a2 2 0 0 1 0-4h12v4" /><path d="M4 7v11a2 2 0 0 0 2 2h14v-6" /><path d="M17 13a1.5 1.5 0 0 0 0 3H20v-3Z" /></>,
+  wifi: <><path d="M4.5 11.5a11 11 0 0 1 15 0" /><path d="M7.8 14.8a6.5 6.5 0 0 1 8.4 0" /><path d="M11 18a1 1 0 1 0 2 0 1 1 0 0 0-2 0Z" fill="currentColor" stroke="none" /></>,
+  star: <polygon points="12 2.5 15 9.2 22 9.8 16.8 14.5 18.3 21.5 12 17.8 5.7 21.5 7.2 14.5 2 9.8 9 9.2" />,
+};
+
+function Icon({ name, className = "", strokeWidth = 2 }) {
+  const content = ICON_PATHS[name];
+  if (!content) return null;
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      {content}
+    </svg>
+  );
+}
+
+
+/* ------------------------------------------------------------------ */
+/* 1. 정적 데이터 (경험 데이터베이스, 취향 질문)                          */
+/* ------------------------------------------------------------------ */
+
+// MVP는 5개 카테고리만 제공하지만, 태그 구조는 향후 물건/공간/음식/패션/향/영화 등으로
+// 확장할 수 있도록 자유 문자열 배열로 설계돼 있다 (카테고리·태그 모두 하드코딩된 유한 집합이 아님).
+const CATEGORIES = ["만들기", "사진", "읽기", "자연/산책", "음악"];
+
+const CATEGORY_EMOJI = {
+  "만들기": "🖐️",
+  "사진": "📷",
+  "읽기": "📖",
+  "자연/산책": "🌿",
+  "음악": "🎵",
+};
+
+const EXPERIENCES = [
+  {
+    id: "film-walk",
+    name: "필름카메라 산책",
+    category: "사진",
+    format: "class",
+    mode: "offline",
+    price: 15000,
+    priceLabel: "15,000원",
+    durationMin: 120,
+    durationLabel: "2시간",
+    location: "서울 (동네 주변)",
+    description:
+      "익숙한 동네를 천천히 걸으며 필름카메라로 사진을 찍어보는 경험이에요. 정답 없이 눈에 들어오는 장면을 그대로 담으면 돼요.",
+    tags: ["혼자 몰입", "감각적", "천천히", "관찰", "빈티지한"],
+    discover: "나는 혼자 천천히 관찰하는 시간을 편안하게 느낄까?",
+  },
+  {
+    id: "pottery-oneday",
+    name: "원데이 도자기 공방",
+    category: "만들기",
+    format: "class",
+    mode: "offline",
+    price: 35000,
+    priceLabel: "35,000원",
+    durationMin: 120,
+    durationLabel: "2시간",
+    location: "서울 성수동",
+    description:
+      "흙을 직접 만지며 나만의 그릇을 빚어보는 클래스예요. 손끝의 감각에 집중하다 보면 시간이 금방 지나가요.",
+    tags: ["혼자 몰입", "만들기", "감각적", "따뜻한"],
+    discover: "나는 손으로 직접 무언가를 만들 때 즐거움을 느낄까?",
+  },
+  {
+    id: "scent-making",
+    name: "향 만들기 클래스",
+    category: "만들기",
+    format: "class",
+    mode: "offline",
+    price: 28000,
+    priceLabel: "28,000원",
+    durationMin: 90,
+    durationLabel: "1시간 30분",
+    location: "서울 연남동",
+    description:
+      "여러 향료를 맡아보며 나만의 취향에 맞는 향을 조합해보는 시간이에요. 후각에 집중하는 조용한 경험이에요.",
+    tags: ["혼자 몰입", "만들기", "감각적", "천천히", "섬세한"],
+    discover: "나는 감각에 집중하는 조용한 시간이 필요한 사람일까?",
+  },
+  {
+    id: "bookclub-offline",
+    name: "독립서점 북클럽",
+    category: "읽기",
+    format: "meetup",
+    mode: "offline",
+    price: 10000,
+    priceLabel: "10,000원",
+    durationMin: 90,
+    durationLabel: "1시간 30분",
+    location: "서울 망원동",
+    description:
+      "작은 독립서점에 모여 같은 책에 대한 생각을 나누는 모임이에요. 낯선 사람들과 가볍게 대화를 시작해보고 싶을 때 좋아요.",
+    tags: ["함께하기", "배움", "조용한", "새로운 사람", "따뜻한"],
+    discover: "나는 낯선 사람들과 생각을 나누는 자리가 편안할까?",
+  },
+  {
+    id: "bookclub-online",
+    name: "온라인 독서 모임",
+    category: "읽기",
+    format: "meetup",
+    mode: "online",
+    price: 0,
+    priceLabel: "무료",
+    durationMin: 60,
+    durationLabel: "1시간",
+    location: "온라인 (화상)",
+    description:
+      "집에서 편하게 참여할 수 있는 화상 독서 모임이에요. 한 챕터씩 읽고 짧게 이야기를 나눠요.",
+    tags: ["함께하기", "배움", "조용한", "미니멀한"],
+    discover: "나는 가벼운 온라인 모임에서도 대화를 즐길 수 있을까?",
+  },
+  {
+    id: "urban-hike",
+    name: "도심 자연 산책",
+    category: "자연/산책",
+    format: "self",
+    mode: "offline",
+    price: 0,
+    priceLabel: "무료",
+    durationMin: 120,
+    durationLabel: "2시간",
+    location: "서울 남산 둘레길",
+    description:
+      "가볍게 땀을 흘리며 도심 속 숲길을 걷는 산책이에요. 별다른 준비 없이 편한 신발만 있으면 충분해요.",
+    tags: ["자연", "활동적", "관찰", "혼자 몰입", "낯선"],
+    discover: "나는 몸을 움직이며 자연 속에서 시간 보내는 걸 좋아할까?",
+  },
+  {
+    id: "botanical-photo",
+    name: "식물원 사진 산책",
+    category: "자연/산책",
+    format: "self",
+    mode: "offline",
+    price: 12000,
+    priceLabel: "12,000원",
+    durationMin: 90,
+    durationLabel: "1시간 30분",
+    location: "서울식물원",
+    description:
+      "식물원을 천천히 거닐며 마음에 드는 장면을 사진으로 남겨보는 시간이에요. 계절마다 다른 분위기를 느낄 수 있어요.",
+    tags: ["자연", "감각적", "관찰", "천천히", "섬세한"],
+    discover: "나는 천천히 걸으며 관찰하는 산책을 편안하게 느낄까?",
+  },
+  {
+    id: "meditation-music",
+    name: "온라인 명상 음악 감상",
+    category: "음악",
+    format: "self",
+    mode: "online",
+    price: 5000,
+    priceLabel: "5,000원",
+    durationMin: 40,
+    durationLabel: "40분",
+    location: "온라인",
+    description:
+      "잔잔한 연주곡을 들으며 하루를 정리하는 짧은 감상 클래스예요. 조명을 끄고 편하게 누워서 들어도 좋아요.",
+    tags: ["조용한", "감각적", "혼자 몰입", "미니멀한"],
+    discover: "나는 혼자 조용히 감각에 집중하는 시간이 필요한 사람일까?",
+  },
+  {
+    id: "band-jam",
+    name: "소셜 밴드 합주 체험",
+    category: "음악",
+    format: "meetup",
+    mode: "offline",
+    price: 20000,
+    priceLabel: "20,000원",
+    durationMin: 120,
+    durationLabel: "2시간",
+    location: "서울 홍대",
+    description:
+      "악기를 몰라도 참여할 수 있는 가벼운 합주 체험이에요. 처음 만난 사람들과 소리를 맞춰가는 재미가 있어요.",
+    tags: ["함께하기", "활동적", "새로운 사람", "낯선"],
+    discover: "나는 낯선 사람들과 무언가를 맞춰가는 경험을 즐길까?",
+  },
+  {
+    id: "writing-cafe",
+    name: "필사 카페 클래스",
+    category: "읽기",
+    format: "self",
+    mode: "offline",
+    price: 15000,
+    priceLabel: "15,000원",
+    durationMin: 60,
+    durationLabel: "1시간",
+    location: "서울 연희동",
+    description:
+      "좋아하는 문장을 천천히 손으로 옮겨 적는 필사 모임이에요. 조용한 카페에서 나만의 속도로 참여할 수 있어요.",
+    tags: ["혼자 몰입", "조용한", "천천히", "따뜻한"],
+    discover: "나는 나만의 속도로 몰입하는 조용한 시간을 좋아할까?",
+  },
+  {
+    id: "scent-shelf",
+    name: "나만의 향 찾기",
+    category: "만들기",
+    format: "self",
+    mode: "offline",
+    price: 0,
+    priceLabel: "무료",
+    durationMin: 20,
+    durationLabel: "20분",
+    location: "집 (어디서든)",
+    description:
+      "집에 있는 향초, 디퓨저, 향수를 하나씩 맡아보며 어떤 향에 가장 끌리는지 가만히 관찰해보는 실험이에요. 예약도, 외출도 필요 없어요.",
+    tags: ["혼자 몰입", "감각적", "섬세한"],
+    discover: "나는 어떤 향에서 편안함을 느끼는 사람일까?",
+  },
+  {
+    id: "space-scouting",
+    name: "마음에 드는 공간 담기",
+    category: "사진",
+    format: "self",
+    mode: "offline",
+    price: 0,
+    priceLabel: "무료",
+    durationMin: 30,
+    durationLabel: "30분",
+    location: "동네 어디서든",
+    description:
+      "동네를 걸으며 마음이 편안해지는 공간을 하나 찾아 사진으로 남겨보는 실험이에요. 카페든 골목이든, 정답은 없어요.",
+    tags: ["혼자 몰입", "관찰", "섬세한"],
+    discover: "나는 어떤 공간에서 편안함을 느끼는 사람일까?",
+  },
+  {
+    id: "shelf-pick",
+    name: "책장에서 끌리는 책 고르기",
+    category: "읽기",
+    format: "self",
+    mode: "offline",
+    price: 0,
+    priceLabel: "무료",
+    durationMin: 15,
+    durationLabel: "15분",
+    location: "집 (책장 앞)",
+    description:
+      "이미 갖고 있는 책들 중, 지금 가장 끌리는 표지를 하나 골라 첫 페이지만 읽어보는 실험이에요. 끝까지 읽지 않아도 괜찮아요.",
+    tags: ["혼자 몰입", "조용한", "섬세한"],
+    discover: "나는 지금 어떤 이야기에 끌리는 사람일까?",
+  },
+  {
+    id: "five-min-walk",
+    name: "5분 관찰 산책",
+    category: "자연/산책",
+    format: "self",
+    mode: "offline",
+    price: 0,
+    priceLabel: "무료",
+    durationMin: 15,
+    durationLabel: "15분",
+    location: "집 근처 어디서든",
+    description:
+      "매일 지나던 길을 5분만 천천히 걸으며 평소엔 못 보던 것 하나를 찾아보는 실험이에요. 멀리 갈 필요 없어요.",
+    tags: ["자연", "관찰", "혼자 몰입"],
+    discover: "나는 익숙한 길에서도 새로운 걸 발견하는 사람일까?",
+  },
+  {
+    id: "mood-playlist",
+    name: "오늘 기분 플레이리스트",
+    category: "음악",
+    format: "self",
+    mode: "online",
+    price: 0,
+    priceLabel: "무료",
+    durationMin: 20,
+    durationLabel: "20분",
+    location: "온라인 (스트리밍)",
+    description:
+      "지금 기분에 맞는 노래를 3곡만 골라 짧은 플레이리스트를 만들어보는 실험이에요. 왜 그 곡을 골랐는지도 함께 떠올려보세요.",
+    tags: ["감각적", "혼자 몰입", "미니멀한"],
+    discover: "나는 지금 어떤 감각의 음악에 끌리는 사람일까?",
+  },
+  {
+    id: "texture-hunt",
+    name: "좋아하는 질감 찾기",
+    category: "만들기",
+    format: "self",
+    mode: "offline",
+    price: 0,
+    priceLabel: "무료",
+    durationMin: 15,
+    durationLabel: "15분",
+    location: "집 (어디서든)",
+    description:
+      "집에 있는 나무, 도자기, 유리, 패브릭 등 서로 다른 재질을 손으로 직접 만져보며 어떤 촉감에 끌리는지 관찰해보는 실험이에요.",
+    tags: ["혼자 몰입", "관찰", "섬세한"],
+    discover: "나는 어떤 촉감에 끌리는 사람일까?",
+  },
+  {
+    id: "color-of-the-day",
+    name: "오늘의 색 하나 찾기",
+    category: "사진",
+    format: "self",
+    mode: "offline",
+    price: 0,
+    priceLabel: "무료",
+    durationMin: 30,
+    durationLabel: "30분",
+    location: "동네 어디서든",
+    description:
+      "오늘 유독 눈에 들어오는 색 하나를 정하고, 그 색을 가진 것들을 하루 동안 사진으로 모아보는 실험이에요.",
+    tags: ["관찰", "감각적", "섬세한"],
+    discover: "나는 어떤 색에 자꾸 눈이 가는 사람일까?",
+  },
+  {
+    id: "one-line-copy",
+    name: "한 문장 필사해보기",
+    category: "읽기",
+    format: "self",
+    mode: "offline",
+    price: 0,
+    priceLabel: "무료",
+    durationMin: 10,
+    durationLabel: "10분",
+    location: "집 (어디서든)",
+    description:
+      "책이나 SNS에서 마음에 오래 남는 문장 하나를 골라, 손으로 천천히 옮겨 적어보는 짧은 필사 실험이에요.",
+    tags: ["혼자 몰입", "조용한", "섬세한"],
+    discover: "나는 어떤 문장에 마음이 머무는 사람일까?",
+  },
+  {
+    id: "sound-walk",
+    name: "소리 관찰 산책",
+    category: "자연/산책",
+    format: "self",
+    mode: "offline",
+    price: 0,
+    priceLabel: "무료",
+    durationMin: 15,
+    durationLabel: "15분",
+    location: "집 근처 어디서든",
+    description:
+      "눈을 감듯 집중을 낮추고, 걷는 동안 들리는 소리에만 귀 기울여보는 산책이에요. 새소리, 발소리, 바람 소리 등 무엇이든 좋아요.",
+    tags: ["자연", "관찰", "감각적"],
+    discover: "나는 어떤 소리에 마음이 편안해지는 사람일까?",
+  },
+  {
+    id: "silent-ten",
+    name: "무음 10분",
+    category: "음악",
+    format: "self",
+    mode: "offline",
+    price: 0,
+    priceLabel: "무료",
+    durationMin: 10,
+    durationLabel: "10분",
+    location: "집 (어디서든)",
+    description:
+      "아무 음악도 틀지 않고 10분간 조용히 앉아 있어보는 실험이에요. 끝나고 나면 지금 가장 듣고 싶은 곡이 무엇인지 떠올려보세요.",
+    tags: ["조용한", "혼자 몰입", "미니멀한"],
+    discover: "나는 소리와 침묵, 어느 쪽이 더 편안한 사람일까?",
+  },
+];
+
+const QUESTIONS = [
+  {
+    id: "activity",
+    title: "어떤 방식으로 활동하는 걸 더 좋아하나요?",
+    options: [
+      { label: "혼자 집중해서 하는 활동", tags: ["혼자 몰입"] },
+      { label: "새로운 사람들과 함께 하는 활동", tags: ["함께하기", "새로운 사람"] },
+    ],
+  },
+  {
+    id: "energy",
+    title: "오늘 저녁, 어떤 에너지로 움직이고 싶나요?",
+    options: [
+      { label: "조용하고 차분하게", tags: ["조용한"] },
+      { label: "활동적으로 몸을 움직이며", tags: ["활동적"] },
+    ],
+  },
+  {
+    id: "interest",
+    title: "어떤 방식으로 관심을 표현하는 편인가요?",
+    options: [
+      { label: "직접 만들어보는 것", tags: ["만들기"] },
+      { label: "감각으로 느끼고 관찰하는 것", tags: ["감각적", "관찰"] },
+      { label: "새로운 것을 배우는 것", tags: ["배움"] },
+    ],
+  },
+  {
+    id: "time",
+    title: "이번 실험에 쓰고 싶은 시간은 어느 정도인가요?",
+    options: [
+      { label: "30분 ~ 1시간, 가볍게", value: "short", tags: [] },
+      { label: "1~2시간, 적당히", value: "medium", tags: [] },
+      { label: "반나절 이상, 천천히 깊게", value: "long", tags: ["천천히"] },
+    ],
+  },
+  {
+    id: "budget",
+    title: "이번 실험에 사용할 예산은 어느 정도인가요?",
+    options: [
+      { label: "1만원 이하", value: "low", tags: [] },
+      { label: "1만원 ~ 3만원", value: "mid", tags: [] },
+      { label: "3만원 이상", value: "high", tags: [] },
+    ],
+  },
+];
+
+// 여기까지가 "3~5분, 5문항" 약속의 핵심 질문. 아래는 선택형 심화 질문(전부 무료) —
+// 답하지 않아도 결과를 보는 데 전혀 지장이 없고, 답하면 더 섬세한 단서를 볼 수 있다.
+const CORE_QUESTIONS_COUNT = QUESTIONS.length;
+
+const DEEP_QUESTIONS = [
+  {
+    id: "sense",
+    title: "어떤 감각에 더 예민한 편인가요?",
+    options: [
+      { label: "눈에 보이는 것 (색, 공간)", tags: ["감각적", "섬세한"] },
+      { label: "손에 닿는 것 (질감, 온도)", tags: ["섬세한", "따뜻한"] },
+      { label: "귀에 들리는 것 (소리, 정적)", tags: ["조용한", "감각적"] },
+    ],
+  },
+  {
+    id: "novelty",
+    title: "익숙한 것과 낯선 것, 어느 쪽에 더 끌리나요?",
+    options: [
+      { label: "익숙하고 편안한 것", tags: ["따뜻한", "조용한"] },
+      { label: "새롭고 낯선 것", tags: ["낯선", "활동적"] },
+    ],
+  },
+  {
+    id: "process_or_result",
+    title: "과정과 결과물 중 어디에 더 마음이 가나요?",
+    options: [
+      { label: "만들어가는 과정 자체", tags: ["만들기", "혼자 몰입"] },
+      { label: "완성된 결과물을 보는 것", tags: ["관찰", "섬세한"] },
+      { label: "그 순간의 분위기 자체", tags: ["감각적", "미니멀한"] },
+    ],
+  },
+];
+
+QUESTIONS.push(...DEEP_QUESTIONS);
+
+const TAG_PHRASE = {
+  "혼자 몰입": "혼자 조용히 몰입하는",
+  "함께하기": "사람들과 함께 어울리는",
+  "새로운 사람": "새로운 사람을 만나는",
+  "조용한": "차분하고 조용한",
+  "활동적": "몸을 움직이며 활동적인",
+  "만들기": "직접 손으로 만들어보는",
+  "감각적": "감각을 자극하는",
+  "관찰": "천천히 관찰하는",
+  "배움": "새로운 것을 배우는",
+  "천천히": "천천히 여유롭게 즐기는",
+  "자연": "자연 속에서 시간을 보내는",
+  "빈티지한": "빈티지한 분위기를 좋아하는",
+  "따뜻한": "따뜻한 온기를 느끼는",
+  "섬세한": "섬세하게 관찰하는",
+  "미니멀한": "미니멀하고 정갈한",
+  "낯선": "낯선 설렘을 즐기는",
+};
+
+// ------------------------------------------------------------------
+// 취향의 3개 층위 (기획 구조 — 사용자에게 직접 노출하는 라벨은 아님)
+//   ① WHAT  무엇에 끌리는가      → EXPERIENCES[].category (사진/만들기/읽기/자연·산책/음악)
+//   ② HOW   어떤 방식으로 하는가  → 혼자/함께, 조용/활동적, 만들기/관찰, 배움 등 "행동 방식" 태그
+//   ③ WHY   어떤 감각에 끌리는가  → 감각적/천천히/빈티지한/따뜻한/섬세한/미니멀한/낯선 등 "정서·감각" 태그
+// WHAT은 카테고리로 이미 분리돼 있으므로, 여기서는 태그를 HOW/WHY로만 분류한다.
+// 사용자는 "사진을 좋아하나?"(WHAT)로 시작해 경험을 쌓아가며
+// "혼자 천천히 관찰하는 걸 좋아하는 사람"(HOW+WHY)이라는 문장에 도달하게 된다.
+// ------------------------------------------------------------------
+const HOW_TAGS = new Set([
+  "혼자 몰입",
+  "함께하기",
+  "새로운 사람",
+  "조용한",
+  "활동적",
+  "만들기",
+  "관찰",
+  "배움",
+]);
+const WHY_TAGS = new Set([
+  "감각적",
+  "천천히",
+  "자연",
+  "빈티지한",
+  "따뜻한",
+  "섬세한",
+  "미니멀한",
+  "낯선",
+]);
+function tagLayer(tag) {
+  if (HOW_TAGS.has(tag)) return "how";
+  if (WHY_TAGS.has(tag)) return "why";
+  return null;
+}
+
+const STORAGE_KEY = "taste-lab-data";
+
+// 온라인/오프라인을 단순 필터가 아니라 "취향을 실험하는 방법"으로 설명하는 문구
+const MODE_MEANING = {
+  online: "온라인 · 부담 없이 빠르게 취향을 실험해볼 수 있는 방식이에요.",
+  offline: "오프라인 · 실제 공간과 감각으로 더 깊게 경험해볼 수 있는 방식이에요.",
+};
+
+// 경험은 "예약이 필요한 소모임/클래스"만이 아니라, 지금 바로 혼자 해볼 수 있는
+// 작은 실험도 포함한다. 형태에 따라 배지 문구와 상세 화면의 CTA가 달라진다.
+const FORMAT_META = {
+  self: { label: "혼자 바로", badgeClass: "bg-gray-900 text-white" },
+  class: { label: "클래스", badgeClass: "bg-pink-100 text-pink-600" },
+  meetup: { label: "모임", badgeClass: "bg-pink-100 text-pink-600" },
+};
+const FORMAT_MEANING = {
+  self: "예약이나 결제 없이, 지금 바로 혼자 해볼 수 있는 실험이에요.",
+  class: "정해진 시간에 진행되는 클래스예요. 신청 후 참여할 수 있어요.",
+  meetup: "다른 사람들과 함께하는 모임이에요. 신청 후 참여할 수 있어요.",
+};
+
+/* ------------------------------------------------------------------ */
+/* 2. 유틸 함수                                                         */
+/* ------------------------------------------------------------------ */
+
+function computeUserTags(answers) {
+  // answers: { [questionId]: optionIndex }
+  const freq = {};
+  QUESTIONS.forEach((q) => {
+    const idx = answers[q.id];
+    if (idx === undefined) return;
+    const opt = q.options[idx];
+    (opt.tags || []).forEach((t) => {
+      freq[t] = (freq[t] || 0) + 1;
+    });
+  });
+  return freq;
+}
+
+function topKeywords(freq, n = 3) {
+  return Object.entries(freq)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, n)
+    .map(([tag]) => tag);
+}
+
+function buildSummary(keywords) {
+  if (keywords.length === 0) {
+    return "아직 취향 실험을 시작하지 않았어요. 첫 질문에 답해보면 취향 단서를 볼 수 있어요.";
+  }
+  const phrases = keywords.slice(0, 2).map((k) => TAG_PHRASE[k] || k);
+  return `지금의 답변을 보면, ${phrases.join(" ")} 경험에 끌리는 것 같아요.`;
+}
+
+function durationBand(min) {
+  if (min <= 60) return "short";
+  if (min <= 150) return "medium";
+  return "long";
+}
+function priceBand(price) {
+  if (price <= 10000) return "low";
+  if (price <= 30000) return "mid";
+  return "high";
+}
+
+function scoreExperience(exp, userFreq, answers) {
+  let score = 0;
+  exp.tags.forEach((t) => {
+    if (userFreq[t]) score += userFreq[t];
+  });
+  if (answers.time !== undefined) {
+    const timeVal = QUESTIONS.find((q) => q.id === "time").options[answers.time].value;
+    if (durationBand(exp.durationMin) === timeVal) score += 1;
+  }
+  if (answers.budget !== undefined) {
+    const budgetVal = QUESTIONS.find((q) => q.id === "budget").options[answers.budget].value;
+    if (priceBand(exp.price) === budgetVal) score += 1;
+  }
+  return score;
+}
+
+function recommendExperiences(answers) {
+  const userFreq = computeUserTags(answers);
+  const scored = EXPERIENCES.map((exp) => ({
+    ...exp,
+    score: scoreExperience(exp, userFreq, answers),
+  })).sort((a, b) => b.score - a.score);
+
+  // "사진을 좋아하니까 사진을 추천"이 아니라, 발견된 취향 요소(태그)와 비슷한
+  // 다른 카테고리의 경험도 함께 보여주기 위한 다양성 우선 선택.
+  // 1순위는 점수가 가장 높은 경험을 그대로 두되, 2·3순위는 점수 차이가
+  // 크지 않다면(2점 이내) 아직 등장하지 않은 카테고리를 우선한다.
+  const picks = [];
+  const usedCategories = new Set();
+  if (scored.length > 0) {
+    picks.push(scored[0]);
+    usedCategories.add(scored[0].category);
+  }
+  while (picks.length < 3 && picks.length < scored.length) {
+    const remaining = scored.filter((e) => !picks.includes(e));
+    const bestScore = remaining[0]?.score ?? 0;
+    const diverse = remaining.find(
+      (e) => !usedCategories.has(e.category) && bestScore - e.score <= 2
+    );
+    const chosen = diverse || remaining[0];
+    picks.push(chosen);
+    usedCategories.add(chosen.category);
+  }
+
+  // 온/오프라인도 한쪽으로만 쏠리지 않도록 보정 (가능하다면)
+  const allSameMode = picks.length === 3 && picks.every((p) => p.mode === picks[0].mode);
+  if (allSameMode) {
+    const altIndex = scored.findIndex((p, i) => i >= 3 && p.mode !== picks[0].mode);
+    if (altIndex !== -1) picks[2] = scored[altIndex];
+  }
+  return picks;
+}
+
+// 기록에 대한 "나의 반응" 라벨 — 평가가 아니라 취향의 단서로 다룬다.
+function reactionLabel(record) {
+  if (record.wouldRepeat === "yes" && record.satisfaction >= 4) return "다시 해보고 싶어요";
+  if (record.satisfaction >= 4) return "좋았어요";
+  if (record.satisfaction === 3) return "생각보다 좋았어요";
+  return "나와는 조금 달랐어요";
+}
+
+// 취향 질문 태그 + 기록에서 긍정적으로 반응한 경험의 태그를 합쳐
+// "반복해서 발견되는 취향 단서"를 계산한다.
+function computeCombinedFreq(userFreq, records) {
+  const combined = { ...userFreq };
+  records.forEach((r) => {
+    if (reactionLabel(r) === "나와는 조금 달랐어요") return;
+    const exp = EXPERIENCES.find((e) => e.id === r.expId);
+    if (!exp) return;
+    exp.tags.forEach((t) => {
+      combined[t] = (combined[t] || 0) + 1;
+    });
+  });
+  return combined;
+}
+
+// 반복해서 발견되는 취향 단서를 한두 문장으로 정리한다. (규칙 기반, AI 없이도 동작)
+// ①WHAT(카테고리)보다 ②HOW(행동 방식)+③WHY(감각) 층위로 문장을 구성해,
+// "사진을 좋아하나?"에서 시작해 "혼자 천천히 관찰하는 걸 좋아하는 사람"까지 가도록 한다.
+function buildClues(combinedFreq, records) {
+  const ranked = Object.entries(combinedFreq).sort((a, b) => b[1] - a[1]);
+  if (ranked.length === 0) return [];
+
+  const topHowEntry = ranked.find(([tag]) => tagLayer(tag) === "how");
+  const topWhyEntry = ranked.find(([tag]) => tagLayer(tag) === "why");
+  const clues = [];
+
+  // WHAT(카테고리) 비교: 상위 HOW/WHY 태그가 서로 다른 카테고리에서 반복해서
+  // 긍정적으로 나타났다면 "카테고리 자체보다"라는 도입부를 붙인다.
+  const anchorTag = (topHowEntry || topWhyEntry || [])[0];
+  let prefix = "";
+  if (anchorTag) {
+    const positiveCats = new Set();
+    records.forEach((r) => {
+      if (reactionLabel(r) === "나와는 조금 달랐어요") return;
+      const exp = EXPERIENCES.find((e) => e.id === r.expId);
+      if (exp && exp.tags.includes(anchorTag)) positiveCats.add(exp.category);
+    });
+    if (positiveCats.size >= 2) {
+      prefix = `${Array.from(positiveCats).join(", ")} 자체보다, `;
+    }
+  }
+
+  if (topHowEntry && topWhyEntry) {
+    const howPhrase = TAG_PHRASE[topHowEntry[0]] || topHowEntry[0];
+    const whyPhrase = TAG_PHRASE[topWhyEntry[0]] || topWhyEntry[0];
+    clues.push(`${prefix}나는 ${howPhrase} ${whyPhrase} 걸 좋아하는 사람인 것 같아요.`);
+  } else if (topHowEntry) {
+    const howPhrase = TAG_PHRASE[topHowEntry[0]] || topHowEntry[0];
+    clues.push(`${prefix}나는 ${howPhrase} 걸 좋아하는 사람인 것 같아요.`);
+  } else if (topWhyEntry) {
+    const whyPhrase = TAG_PHRASE[topWhyEntry[0]] || topWhyEntry[0];
+    clues.push(`${prefix}나는 ${whyPhrase} 순간을 좋아하는 사람인 것 같아요.`);
+  }
+
+  // 두 번째 단서: 상반돼 보이는 조합이 있다면 추가로 보여준다.
+  const used = new Set([topHowEntry?.[0], topWhyEntry?.[0]].filter(Boolean));
+  const next = ranked.find(([tag]) => !used.has(tag));
+  if (next && anchorTag) {
+    clues.push(
+      `${TAG_PHRASE[anchorTag] || anchorTag} 편이지만, ${
+        TAG_PHRASE[next[0]] || next[0]
+      } 경험에도 흥미를 느끼는 것 같아요.`
+    );
+  }
+
+  return clues.slice(0, 2);
+}
+
+function reasonFor(exp, userFreq) {
+  const matched = exp.tags.filter((t) => userFreq[t]);
+  if (matched.length === 0) {
+    return `'${exp.tags[0]}' 결의 실험이에요. 가볍게 시도해보면서 나와 맞는지 확인해볼 수 있어요.`;
+  }
+  const label = matched.slice(0, 2).join(", ");
+  return `지금까지 발견된 '${label}' 취향 단서와 닮은 경험이에요. 이 실험으로 그 느낌이 맞는지 확인해볼 수 있어요.`;
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. 작은 UI 조각들                                                    */
+/* ------------------------------------------------------------------ */
+
+function TopBar({ title, onBack, right }) {
+  return (
+    <div className="sticky top-0 z-10 flex items-center justify-between bg-white/90 backdrop-blur px-4 py-3 border-b border-gray-100">
+      <div className="w-9">
+        {onBack && (
+          <button
+            onClick={onBack}
+            className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-gray-100 active:bg-gray-200"
+            aria-label="뒤로 가기"
+          >
+            <Icon name="chevronLeft" className="w-5 h-5 text-gray-900" />
+          </button>
+        )}
+      </div>
+      <h1 className="text-base font-bold text-gray-900">{title}</h1>
+      <div className="w-9 flex justify-end">{right}</div>
+    </div>
+  );
+}
+
+function PillButton({ children, onClick, variant = "primary", className = "", disabled }) {
+  const base =
+    "px-5 py-3 rounded-full font-semibold text-sm transition active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100";
+  const styles = {
+    primary: "bg-pink-600 text-white hover:bg-pink-700",
+    outline: "bg-white text-pink-600 border border-pink-300 hover:bg-pink-50",
+    ghost: "bg-pink-50 text-pink-700 hover:bg-pink-100",
+  };
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`${base} ${styles[variant]} ${className}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Chip({ children, active, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition whitespace-nowrap ${
+        active
+          ? "bg-pink-600 text-white border-pink-600"
+          : "bg-white text-gray-600 border-gray-200 hover:border-pink-300"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ExperienceCard({ exp, onClick, reason }) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full text-left bg-white rounded-3xl border border-gray-100 shadow-sm hover:shadow-md transition overflow-hidden active:scale-[0.99]"
+    >
+      <div className="h-28 w-full bg-gradient-to-br from-pink-100 to-pink-50 flex items-center justify-center text-4xl relative">
+        {CATEGORY_EMOJI[exp.category]}
+        <span
+          className={`absolute top-2 left-2 text-[10px] font-bold px-2 py-1 rounded-full ${FORMAT_META[exp.format].badgeClass}`}
+        >
+          {FORMAT_META[exp.format].label}
+        </span>
+      </div>
+      <div className="p-4">
+        <div className="flex items-center gap-1.5 mb-1.5">
+          <span className="text-[11px] font-semibold text-pink-600 bg-pink-50 px-2 py-0.5 rounded-full">
+            {exp.category}
+          </span>
+          <span className="text-[11px] font-medium text-gray-400 flex items-center gap-0.5">
+            {exp.mode === "online" ? <Icon name="wifi" className="w-3 h-3" /> : <Icon name="mapPin" className="w-3 h-3" />}
+            {exp.mode === "online" ? "온라인" : "오프라인"}
+          </span>
+        </div>
+        <h3 className="font-bold text-gray-900 text-[15px] mb-1">{exp.name}</h3>
+        <p className="text-xs text-gray-500 mb-2 line-clamp-2">{exp.description}</p>
+        <div className="flex items-center gap-3 text-[11px] text-gray-500">
+          <span className="flex items-center gap-1">
+            <Icon name="clock" className="w-3 h-3" /> {exp.durationLabel}
+          </span>
+          <span className="flex items-center gap-1">
+            <Icon name="wallet" className="w-3 h-3" /> {exp.priceLabel}
+          </span>
+        </div>
+        {reason && (
+          <p className="mt-2 text-xs text-pink-600 bg-pink-50 rounded-xl px-3 py-2 leading-relaxed">
+            {reason}
+          </p>
+        )}
+      </div>
+    </button>
+  );
+}
+
+function BottomNav({ screen, go }) {
+  const items = [
+    { key: "home", label: "홈", icon: "home" },
+    { key: "explore", label: "탐색", icon: "compass" },
+    { key: "record", label: "기록", icon: "notebook" },
+    { key: "mypage", label: "나의 취향", icon: "sparkles" },
+  ];
+  return (
+    <div className="sticky bottom-0 z-10 bg-white border-t border-gray-100 flex justify-around py-2 px-2">
+      {items.map((it) => {
+        const active = screen === it.key;
+        return (
+          <button
+            key={it.key}
+            onClick={() => go(it.key)}
+            className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-2xl"
+          >
+            <Icon name={it.icon} className={`w-5 h-5 ${active ? "text-pink-600" : "text-gray-400"}`} strokeWidth={active ? 2.4 : 2} />
+            <span className={`text-[10px] font-semibold ${active ? "text-pink-600" : "text-gray-400"}`}>
+              {it.label}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function StarRow({ value, onChange, size = "w-6 h-6" }) {
+  return (
+    <div className="flex gap-1">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button key={n} onClick={() => onChange && onChange(n)} disabled={!onChange}>
+          <Icon
+            name="star"
+            className={`${size} ${n <= value ? "fill-pink-500 text-pink-500" : "text-gray-200"}`}
+          />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 4. 메인 앱                                                           */
+/* ------------------------------------------------------------------ */
+
+function TasteLabApp() {
+  const [screen, setScreen] = useState("home");
+  const [history, setHistory] = useState([]);
+  const [ready, setReady] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+
+  const [answers, setAnswers] = useState({});
+  const [quizStep, setQuizStep] = useState(0);
+  const [records, setRecords] = useState([]);
+  const [selectedExpId, setSelectedExpId] = useState(null);
+  const [recordExpId, setRecordExpId] = useState(null);
+  const [toast, setToast] = useState("");
+
+  const [filters, setFilters] = useState({
+    format: "전체",
+    category: "전체",
+    mode: "전체",
+    price: "전체",
+    duration: "전체",
+  });
+
+  // ---- 저장된 데이터 불러오기 (localStorage) ----
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.answers) setAnswers(parsed.answers);
+        if (parsed.records) setRecords(parsed.records);
+      }
+    } catch (e) {
+      // 저장된 데이터가 없거나 읽기에 실패한 경우 (최초 방문 등)
+    } finally {
+      setReady(true);
+    }
+  }, []);
+
+  function persist(next) {
+    try {
+      const payload = {
+        answers: next.answers !== undefined ? next.answers : answers,
+        records: next.records !== undefined ? next.records : records,
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch (e) {
+      setSaveError(true);
+    }
+  }
+
+  function go(next) {
+    setHistory((h) => [...h, screen]);
+    setScreen(next);
+    window.scrollTo(0, 0);
+  }
+  function back() {
+    const prev = history[history.length - 1];
+    setHistory((h) => h.slice(0, -1));
+    setScreen(prev || "home");
+    window.scrollTo(0, 0);
+  }
+  function goRoot(next) {
+    setHistory([]);
+    setScreen(next);
+    window.scrollTo(0, 0);
+  }
+
+  function showToast(msg) {
+    setToast(msg);
+    setTimeout(() => setToast(""), 2200);
+  }
+
+  const hasQuizResult = QUESTIONS.slice(0, CORE_QUESTIONS_COUNT).every(
+    (q) => answers[q.id] !== undefined
+  );
+  const userFreq = useMemo(() => computeUserTags(answers), [answers]);
+  const keywords = useMemo(() => topKeywords(userFreq, 3), [userFreq]);
+  const summary = useMemo(() => buildSummary(keywords), [keywords]);
+  const recommendations = useMemo(
+    () => (hasQuizResult ? recommendExperiences(answers) : []),
+    [answers, hasQuizResult]
+  );
+
+  function startQuiz() {
+    setQuizStep(0);
+    go("quiz");
+  }
+
+  function selectOption(qIndex, optIndex) {
+    const q = QUESTIONS[qIndex];
+    const next = { ...answers, [q.id]: optIndex };
+    setAnswers(next);
+    persist({ answers: next });
+    if (qIndex === CORE_QUESTIONS_COUNT - 1) {
+      // 핵심 5문항 완료 — 곧바로 진행하지 않고, 무료 심화 질문을 이어갈지 선택하게 한다.
+      go("quiz-deep-prompt");
+    } else if (qIndex < QUESTIONS.length - 1) {
+      setQuizStep(qIndex + 1);
+    } else {
+      goRoot("result");
+    }
+  }
+
+  function openDetail(id) {
+    setSelectedExpId(id);
+    go("detail");
+  }
+
+  function openRecordFor(id) {
+    setRecordExpId(id);
+    go("record");
+  }
+
+  function saveRecord(record) {
+    const next = [record, ...records];
+    setRecords(next);
+    persist({ records: next });
+    showToast("기록이 저장됐어요");
+    goRoot("mypage");
+  }
+
+  function resetAll() {
+    setAnswers({});
+    setRecords([]);
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch (e) {
+      /* 삭제 실패해도 상태는 이미 초기화됨 */
+    }
+    showToast("모든 기록이 초기화됐어요");
+    goRoot("home");
+  }
+
+  if (!ready) {
+    return (
+      <div className="min-h-[600px] flex items-center justify-center bg-white">
+        <p className="text-sm text-gray-400">불러오는 중...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="max-w-md mx-auto min-h-[700px] bg-white flex flex-col relative"
+      style={{ fontFamily: "'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" }}
+    >
+      <style>{`
+        @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css');
+        .line-clamp-2 {
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+      `}</style>
+
+      <div className="flex-1 pb-4">
+        {screen === "home" && (
+          <HomeScreen
+            go={go}
+            goRoot={goRoot}
+            startQuiz={startQuiz}
+            hasQuizResult={hasQuizResult}
+            openDetail={openDetail}
+          />
+        )}
+
+        {screen === "quiz" && (
+          <QuizScreen
+            step={quizStep}
+            onExitFirstStep={back}
+            onPrevStep={() => setQuizStep((s) => Math.max(0, s - 1))}
+            onSelect={selectOption}
+          />
+        )}
+
+        {screen === "quiz-deep-prompt" && (
+          <QuizDeepPromptScreen
+            onBack={back}
+            onContinue={() => {
+              setQuizStep(CORE_QUESTIONS_COUNT);
+              go("quiz");
+            }}
+            onSkip={() => goRoot("result")}
+          />
+        )}
+
+        {screen === "result" && (
+          <ResultScreen
+            summary={summary}
+            keywords={keywords}
+            recommendations={recommendations}
+            userFreq={userFreq}
+            openDetail={openDetail}
+            goRoot={goRoot}
+            onBack={back}
+          />
+        )}
+
+        {screen === "explore" && (
+          <ExploreScreen
+            filters={filters}
+            setFilters={setFilters}
+            openDetail={openDetail}
+            onBack={back}
+            goRoot={goRoot}
+          />
+        )}
+
+        {screen === "detail" && (
+          <DetailScreen
+            exp={EXPERIENCES.find((e) => e.id === selectedExpId)}
+            userFreq={userFreq}
+            onBack={back}
+            onApply={() =>
+              showToast("데모 버전이라 실제 신청폼으로 연결되진 않아요")
+            }
+            onRecord={() => openRecordFor(selectedExpId)}
+          />
+        )}
+
+        {screen === "record" && (
+          <RecordScreen
+            presetId={recordExpId}
+            onBack={back}
+            onSave={saveRecord}
+          />
+        )}
+
+        {screen === "mypage" && (
+          <MyPageScreen
+            records={records}
+            keywords={keywords}
+            userFreq={userFreq}
+            hasQuizResult={hasQuizResult}
+            startQuiz={startQuiz}
+            openDetail={openDetail}
+            onReset={resetAll}
+            goRoot={goRoot}
+          />
+        )}
+
+        {screen === "subscribe" && (
+          <SubscribeScreen
+            onBack={back}
+            onInterest={(type) =>
+              showToast("관심 등록 완료! 데모라 실제 결제는 연결돼 있지 않아요")
+            }
+          />
+        )}
+      </div>
+
+      {screen !== "quiz" && screen !== "quiz-deep-prompt" && (
+        <BottomNav screen={screen} go={goRoot} />
+      )}
+
+      {toast && (
+        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 bg-gray-900 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg whitespace-nowrap">
+          {toast}
+        </div>
+      )}
+      {saveError && (
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 bg-amber-100 text-amber-800 text-[11px] font-medium px-3 py-1.5 rounded-full">
+          저장에 실패했어요. 새로고침 시 최신 기록이 유지되지 않을 수 있어요.
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 5. 01. 홈                                                           */
+/* ------------------------------------------------------------------ */
+
+// "오늘의 취향 실험"은 예약이 필요 없는 "혼자 바로" 실험 중에서 날짜 기준으로 하나를 고른다.
+// 첫인상부터 "신청해야 하는 모임 앱"이 아니라 "지금 바로 해볼 수 있는 실험"으로 보이게 하기 위함.
+function pickTodayExperiment() {
+  const selfExps = EXPERIENCES.filter((e) => e.format === "self");
+  const pool = selfExps.length > 0 ? selfExps : EXPERIENCES;
+  const dayIndex = Math.floor(Date.now() / 86400000);
+  return pool[dayIndex % pool.length];
+}
+
+function HomeScreen({ go, goRoot, startQuiz, openDetail }) {
+  const todayPick = useMemo(() => pickTodayExperiment(), []);
+  return (
+    <div>
+      <div className="px-6 pt-10 pb-6">
+        <div className="flex items-center gap-1.5 mb-4">
+          <span className="text-2xl">🧪</span>
+          <span className="text-sm font-bold text-pink-600 tracking-tight">취향실험실</span>
+        </div>
+        <h1 className="text-[26px] leading-[1.35] font-extrabold text-gray-900 mb-3">
+          작은 경험으로
+          <br />
+          나를 알아가는 취향 실험
+        </h1>
+        <p className="text-sm text-gray-500 leading-relaxed mb-8">
+          좋아하는 것을 찾는 대신, 좋아하는 나를 발견해보세요.
+          <br />
+          다섯 개의 질문이면 오늘의 작은 실험을 시작할 수 있어요.
+        </p>
+        <PillButton onClick={startQuiz} className="w-full py-4 text-[15px]">
+          취향 실험 시작하기
+        </PillButton>
+      </div>
+
+      <div className="px-6 pb-6">
+        <p className="text-xs font-bold text-gray-400 mb-3">오늘의 취향 실험</p>
+        <ExperienceCard exp={todayPick} onClick={() => openDetail(todayPick.id)} />
+      </div>
+
+      <div className="px-6 pb-4">
+        <button
+          onClick={() => goRoot("mypage")}
+          className="w-full flex items-center justify-between bg-gray-50 rounded-2xl px-5 py-4 hover:bg-gray-100 transition"
+        >
+          <span className="text-sm font-semibold text-gray-700">나의 취향 보러가기</span>
+          <Icon name="sparkles" className="w-4 h-4 text-pink-500" />
+        </button>
+      </div>
+
+      <div className="px-6 pb-10">
+        <button
+          onClick={() => goRoot("subscribe")}
+          className="w-full flex items-center justify-between border border-dashed border-gray-200 rounded-2xl px-5 py-3.5 hover:border-pink-200 transition"
+        >
+          <span className="text-xs text-gray-400">정기 실험 구독으로 매달 새로운 실험 받기</span>
+          <span className="text-xs font-semibold text-pink-500 whitespace-nowrap">더 알아보기 →</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 6. 02. 취향 질문                                                     */
+/* ------------------------------------------------------------------ */
+
+function QuizScreen({ step, onExitFirstStep, onPrevStep, onSelect }) {
+  const q = QUESTIONS[step];
+  const isDeep = step >= CORE_QUESTIONS_COUNT;
+  const total = isDeep ? QUESTIONS.length - CORE_QUESTIONS_COUNT : CORE_QUESTIONS_COUNT;
+  const localIndex = isDeep ? step - CORE_QUESTIONS_COUNT : step;
+  const progress = ((localIndex + 1) / total) * 100;
+  const progressLabel = isDeep ? `심화 ${localIndex + 1} / ${total}` : `${localIndex + 1} / ${total}`;
+
+  return (
+    <div>
+      <TopBar title="취향 질문" onBack={step === 0 ? onExitFirstStep : onPrevStep} />
+      <div className="px-6 pt-6">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-xs font-bold text-pink-600">{progressLabel}</span>
+          {isDeep && (
+            <span className="text-[10px] font-semibold text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">
+              선택 · 무료
+            </span>
+          )}
+        </div>
+        <div className="h-1.5 w-full bg-pink-50 rounded-full overflow-hidden mb-10">
+          <div
+            className="h-full bg-pink-500 rounded-full transition-all duration-300"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+
+        <h2 className="text-xl font-extrabold text-gray-900 leading-snug mb-8">
+          {q.title}
+        </h2>
+
+        <div className="flex flex-col gap-3">
+          {q.options.map((opt, i) => (
+            <button
+              key={i}
+              onClick={() => onSelect(step, i)}
+              className="w-full text-left px-5 py-4 rounded-2xl border-2 border-gray-100 hover:border-pink-400 hover:bg-pink-50 transition font-semibold text-[15px] text-gray-800 active:scale-[0.99]"
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 6-1. 선택형 심화 질문 안내 (무료)                                     */
+/* ------------------------------------------------------------------ */
+
+function QuizDeepPromptScreen({ onBack, onContinue, onSkip }) {
+  return (
+    <div>
+      <TopBar title="취향 질문" onBack={onBack} />
+      <div className="px-6 pt-12 pb-10 text-center">
+        <p className="text-4xl mb-5">🔍</p>
+        <h2 className="text-lg font-extrabold text-gray-900 mb-2 leading-relaxed">
+          여기까지 3~5분,
+          <br />딱 맞았죠?
+        </h2>
+        <p className="text-sm text-gray-500 leading-relaxed mb-10">
+          지금 결과를 봐도 충분해요.
+          <br />
+          3개 질문만 더 하면, 조금 더 섬세한 단서를 볼 수 있어요.
+          <br />
+          <span className="text-pink-500 font-semibold">약 1분 · 무료예요.</span>
+        </p>
+        <div className="flex flex-col gap-3">
+          <PillButton onClick={onContinue} className="w-full py-4">
+            3개 더 해볼래요
+          </PillButton>
+          <PillButton onClick={onSkip} variant="outline" className="w-full py-4">
+            지금 결과 볼래요
+          </PillButton>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+function ResultScreen({ summary, keywords, recommendations, userFreq, openDetail, goRoot, onBack }) {
+  return (
+    <div>
+      <TopBar title="취향 결과" onBack={onBack} />
+      <div className="px-6 pt-6 pb-8">
+        <p className="text-xs font-bold text-pink-500 mb-2">지금까지의 답변에서 발견한 취향 단서</p>
+        <h2 className="text-lg font-extrabold text-gray-900 leading-relaxed mb-2">
+          {summary}
+        </h2>
+        <p className="text-xs text-gray-400 leading-relaxed mb-5">
+          정답이 아니라 지금까지의 단서예요. 직접 경험해보면서 맞는지 확인해보세요.
+        </p>
+        <div className="flex flex-wrap gap-2 mb-8">
+          {keywords.map((k) => (
+            <span
+              key={k}
+              className="px-4 py-2 rounded-full bg-pink-600 text-white text-sm font-bold"
+            >
+              #{k}
+            </span>
+          ))}
+        </div>
+
+        <p className="text-sm font-bold text-gray-900 mb-1">한번 실험해볼까요?</p>
+        <p className="text-xs text-gray-400 mb-3">
+          발견된 단서와 닮은, 서로 다른 방식의 경험 3가지예요.
+        </p>
+        <div className="flex flex-col gap-4 mb-8">
+          {recommendations.map((exp) => (
+            <ExperienceCard
+              key={exp.id}
+              exp={exp}
+              onClick={() => openDetail(exp.id)}
+              reason={reasonFor(exp, userFreq)}
+            />
+          ))}
+        </div>
+
+        <PillButton onClick={() => goRoot("mypage")} variant="outline" className="w-full">
+          나의 취향 보기
+        </PillButton>
+        <button
+          onClick={() => goRoot("subscribe")}
+          className="w-full text-center text-xs text-gray-400 mt-4"
+        >
+          이 결과, 꾸준히 이어가고 싶다면 정기 구독도 있어요 →
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 8. 04. 경험 탐색                                                     */
+/* ------------------------------------------------------------------ */
+
+function ExploreScreen({ filters, setFilters, openDetail, onBack, goRoot }) {
+  const filtered = EXPERIENCES.filter((exp) => {
+    if (filters.category !== "전체" && exp.category !== filters.category) return false;
+    if (
+      filters.format !== "전체" &&
+      exp.format !== { "혼자 바로": "self", "클래스": "class", "모임": "meetup" }[filters.format]
+    )
+      return false;
+    if (filters.mode !== "전체" && (filters.mode === "온라인" ? exp.mode !== "online" : exp.mode !== "offline"))
+      return false;
+    if (filters.price !== "전체" && priceBand(exp.price) !== { "1만원 이하": "low", "1~3만원": "mid", "3만원 이상": "high" }[filters.price])
+      return false;
+    if (
+      filters.duration !== "전체" &&
+      durationBand(exp.durationMin) !== { "짧게(~1시간)": "short", "적당히(1~2.5시간)": "medium", "여유롭게(2.5시간~)": "long" }[filters.duration]
+    )
+      return false;
+    return true;
+  });
+
+  function setFilter(key, value) {
+    setFilters((f) => ({ ...f, [key]: f[key] === value ? "전체" : value }));
+  }
+
+  return (
+    <div>
+      <TopBar title="경험 탐색" onBack={onBack} />
+      <div className="px-5 pt-4">
+        <div className="flex gap-2 overflow-x-auto pb-3 -mx-1 px-1">
+          {["혼자 바로", "클래스", "모임"].map((f) => (
+            <Chip key={f} active={filters.format === f} onClick={() => setFilter("format", f)}>
+              {f}
+            </Chip>
+          ))}
+        </div>
+        <div className="flex gap-2 overflow-x-auto pb-3 -mx-1 px-1">
+          {CATEGORIES.map((c) => (
+            <Chip key={c} active={filters.category === c} onClick={() => setFilter("category", c)}>
+              {c}
+            </Chip>
+          ))}
+        </div>
+        <div className="flex gap-2 overflow-x-auto pb-3 -mx-1 px-1">
+          {["온라인", "오프라인"].map((m) => (
+            <Chip key={m} active={filters.mode === m} onClick={() => setFilter("mode", m)}>
+              {m}
+            </Chip>
+          ))}
+          {["1만원 이하", "1~3만원", "3만원 이상"].map((p) => (
+            <Chip key={p} active={filters.price === p} onClick={() => setFilter("price", p)}>
+              {p}
+            </Chip>
+          ))}
+        </div>
+        <div className="flex gap-2 overflow-x-auto pb-4 -mx-1 px-1">
+          {["짧게(~1시간)", "적당히(1~2.5시간)", "여유롭게(2.5시간~)"].map((d) => (
+            <Chip key={d} active={filters.duration === d} onClick={() => setFilter("duration", d)}>
+              {d}
+            </Chip>
+          ))}
+        </div>
+      </div>
+
+      <div className="px-5 flex flex-col gap-4 pb-6">
+        {filtered.length === 0 && (
+          <p className="text-sm text-gray-400 text-center py-16">조건에 맞는 경험이 아직 없어요.</p>
+        )}
+        {filtered.flatMap((exp, i) => {
+          const items = [<ExperienceCard key={exp.id} exp={exp} onClick={() => openDetail(exp.id)} />];
+          if (i === 3) {
+            items.push(
+              <SubscribePromoCard key="subscribe-promo" onClick={() => goRoot("subscribe")} />
+            );
+          }
+          return items;
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SubscribePromoCard({ onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full text-left bg-gray-900 rounded-3xl px-5 py-5 text-white active:scale-[0.99] transition"
+    >
+      <p className="text-[11px] font-bold text-pink-300 mb-1">정기 구독</p>
+      <p className="text-sm font-bold mb-1">매달 2번, 놓치지 않고 실험해보기</p>
+      <p className="text-xs text-gray-300 leading-relaxed">
+        자동으로 추천 실험을 받아보고, 쌓인 기록으로 취향 리포트도 받아볼 수 있어요.
+      </p>
+    </button>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 9. 05. 경험 상세                                                     */
+/* ------------------------------------------------------------------ */
+
+function DetailScreen({ exp, userFreq, onBack, onApply, onRecord }) {
+  if (!exp) {
+    return (
+      <div>
+        <TopBar title="경험 상세" onBack={onBack} />
+        <p className="text-center text-sm text-gray-400 py-20">경험 정보를 찾을 수 없어요.</p>
+      </div>
+    );
+  }
+  const reason = reasonFor(exp, userFreq);
+
+  return (
+    <div>
+      <TopBar title="경험 상세" onBack={onBack} />
+      <div className="h-48 w-full bg-gradient-to-br from-pink-100 to-pink-50 flex items-center justify-center text-6xl">
+        {CATEGORY_EMOJI[exp.category]}
+      </div>
+      <div className="px-6 pt-5 pb-6">
+        <div className="flex items-center gap-1.5 mb-2">
+          <span
+            className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${FORMAT_META[exp.format].badgeClass}`}
+          >
+            {FORMAT_META[exp.format].label}
+          </span>
+          <span className="text-[11px] font-semibold text-pink-600 bg-pink-50 px-2 py-0.5 rounded-full">
+            {exp.category}
+          </span>
+          <span className="text-[11px] font-medium text-gray-400 flex items-center gap-0.5">
+            {exp.mode === "online" ? <Icon name="wifi" className="w-3 h-3" /> : <Icon name="mapPin" className="w-3 h-3" />}
+            {exp.mode === "online" ? "온라인" : "오프라인"}
+          </span>
+        </div>
+        <h2 className="text-xl font-extrabold text-gray-900 mb-4">{exp.name}</h2>
+
+        <div className="grid grid-cols-3 gap-2 mb-5">
+          <div className="bg-gray-50 rounded-2xl px-3 py-3 text-center">
+            <Icon name="clock" className="w-4 h-4 text-pink-500 mx-auto mb-1" />
+            <p className="text-[11px] text-gray-500">{exp.durationLabel}</p>
+          </div>
+          <div className="bg-gray-50 rounded-2xl px-3 py-3 text-center">
+            <Icon name="wallet" className="w-4 h-4 text-pink-500 mx-auto mb-1" />
+            <p className="text-[11px] text-gray-500">{exp.priceLabel}</p>
+          </div>
+          <div className="bg-gray-50 rounded-2xl px-3 py-3 text-center">
+            <Icon name="mapPin" className="w-4 h-4 text-pink-500 mx-auto mb-1" />
+            <p className="text-[11px] text-gray-500">{exp.location}</p>
+          </div>
+        </div>
+
+        <p className="text-[11px] text-gray-400 mb-1.5 leading-relaxed">{FORMAT_MEANING[exp.format]}</p>
+        <p className="text-[11px] text-gray-400 mb-5 leading-relaxed">
+          {exp.mode === "online" ? MODE_MEANING.online : MODE_MEANING.offline}
+        </p>
+
+        <div className="mb-5">
+          <p className="text-xs font-bold text-gray-900 mb-1.5">① 이 실험은?</p>
+          <p className="text-sm text-gray-700 leading-relaxed">{exp.description}</p>
+        </div>
+
+        <div className="mb-5">
+          <p className="text-xs font-bold text-gray-900 mb-2">② 이런 취향을 실험해볼 수 있어요</p>
+          <div className="flex flex-wrap gap-1.5">
+            {exp.tags.map((t) => (
+              <span key={t} className="text-[11px] font-medium text-gray-500 bg-gray-100 px-2.5 py-1 rounded-full">
+                #{t}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="mb-5">
+          <p className="text-xs font-bold text-gray-900 mb-1.5">③ 이걸 해보면 알 수 있는 것</p>
+          <p className="text-sm text-gray-700 leading-relaxed italic">"{exp.discover}"</p>
+        </div>
+
+        <div className="bg-pink-50 rounded-2xl px-4 py-3.5 mb-8">
+          <p className="text-xs font-bold text-pink-600 mb-1">지금 발견된 단서와 닮은 이유</p>
+          <p className="text-sm text-pink-700 leading-relaxed">{reason}</p>
+        </div>
+
+        {exp.format === "self" ? (
+          <PillButton onClick={onRecord} className="w-full py-4">
+            지금 해보고 기록하기
+          </PillButton>
+        ) : (
+          <div className="flex gap-2 pt-2">
+            <PillButton variant="outline" onClick={onRecord} className="flex-1">
+              기록하기
+            </PillButton>
+            <PillButton onClick={onApply} className="flex-[1.4]">
+              신청하기
+            </PillButton>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 10. 06. 취향 실험 기록                                                */
+/* ------------------------------------------------------------------ */
+
+function RecordScreen({ presetId, onBack, onSave }) {
+  const [expId, setExpId] = useState(presetId || "");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [satisfaction, setSatisfaction] = useState(0);
+  const [wouldRepeat, setWouldRepeat] = useState("");
+  const [bestMoment, setBestMoment] = useState("");
+  const [lessPoint, setLessPoint] = useState("");
+  const [memo, setMemo] = useState("");
+  const [error, setError] = useState("");
+
+  const exp = EXPERIENCES.find((e) => e.id === expId);
+
+  function submit() {
+    if (!expId) return setError("어떤 경험을 기록할지 먼저 선택해주세요.");
+    if (!satisfaction) return setError("해보고 나서 느낀 점을 별점으로 남겨주세요.");
+    if (!wouldRepeat) return setError("다시 해보고 싶은지 알려주세요.");
+    setError("");
+    onSave({
+      id: `${expId}-${Date.now()}`,
+      expId,
+      expName: exp.name,
+      category: exp.category,
+      date,
+      satisfaction,
+      wouldRepeat,
+      bestMoment,
+      lessPoint,
+      memo,
+    });
+  }
+
+  return (
+    <div>
+      <TopBar title="취향 실험 기록" onBack={onBack} />
+      <div className="px-6 pt-6 pb-10">
+        <p className="text-lg font-extrabold text-gray-900 mb-1">해보고 나니 어땠나요?</p>
+        <p className="text-xs text-gray-400 mb-6 leading-relaxed">
+          잘 맞았던 것도, 생각보다 아니었던 것도 모두 취향의 단서가 돼요.
+        </p>
+
+        {!presetId && (
+          <div className="mb-5">
+            <label className="text-xs font-bold text-gray-500 mb-2 block">어떤 경험이었나요?</label>
+            <select
+              value={expId}
+              onChange={(e) => setExpId(e.target.value)}
+              className="w-full border-2 border-gray-100 rounded-2xl px-4 py-3 text-sm font-semibold text-gray-800"
+            >
+              <option value="">경험 선택</option>
+              {EXPERIENCES.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {exp && (
+          <div className="mb-6 bg-pink-50 rounded-2xl px-4 py-3 flex items-center gap-3">
+            <span className="text-2xl">{CATEGORY_EMOJI[exp.category]}</span>
+            <div>
+              <p className="text-sm font-bold text-gray-900">{exp.name}</p>
+              <p className="text-[11px] text-gray-500">{exp.category}</p>
+            </div>
+          </div>
+        )}
+
+        <div className="mb-6">
+          <label className="text-xs font-bold text-gray-500 mb-2 block">경험 날짜</label>
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className="w-full border-2 border-gray-100 rounded-2xl px-4 py-3 text-sm font-semibold text-gray-800"
+          />
+        </div>
+
+        <div className="mb-6">
+          <label className="text-xs font-bold text-gray-500 mb-2 block">해보고 나서 느낀 점은요?</label>
+          <StarRow value={satisfaction} onChange={setSatisfaction} />
+        </div>
+
+        <div className="mb-6">
+          <label className="text-xs font-bold text-gray-500 mb-2 block">다시 해보고 싶나요?</label>
+          <div className="flex gap-2">
+            {[
+              { v: "yes", l: "또 하고 싶어요" },
+              { v: "maybe", l: "기회 되면요" },
+              { v: "no", l: "이걸로 충분해요" },
+            ].map((o) => (
+              <Chip key={o.v} active={wouldRepeat === o.v} onClick={() => setWouldRepeat(o.v)}>
+                {o.l}
+              </Chip>
+            ))}
+          </div>
+        </div>
+
+        <div className="mb-6">
+          <label className="text-xs font-bold text-gray-500 mb-2 block">어떤 순간이 가장 좋았나요? (선택)</label>
+          <input
+            value={bestMoment}
+            onChange={(e) => setBestMoment(e.target.value)}
+            placeholder="예: 혼자 몰입해서 시간 가는 줄 몰랐던 순간"
+            className="w-full border-2 border-gray-100 rounded-2xl px-4 py-3 text-sm text-gray-800"
+          />
+        </div>
+
+        <div className="mb-6">
+          <label className="text-xs font-bold text-gray-500 mb-2 block">
+            생각보다 별로였던 부분은요? (선택)
+          </label>
+          <input
+            value={lessPoint}
+            onChange={(e) => setLessPoint(e.target.value)}
+            placeholder="예: 생각보다 사람이 많아서 몰입하기 어려웠어요"
+            className="w-full border-2 border-gray-100 rounded-2xl px-4 py-3 text-sm text-gray-800"
+          />
+        </div>
+
+        <div className="mb-6">
+          <label className="text-xs font-bold text-gray-500 mb-2 block">짧은 메모 (선택)</label>
+          <textarea
+            value={memo}
+            onChange={(e) => setMemo(e.target.value)}
+            rows={3}
+            placeholder="자유롭게 남겨보세요"
+            className="w-full border-2 border-gray-100 rounded-2xl px-4 py-3 text-sm text-gray-800 resize-none"
+          />
+        </div>
+
+        {error && <p className="text-xs text-pink-600 font-semibold mb-4">{error}</p>}
+
+        <PillButton onClick={submit} className="w-full py-4">
+          기록 저장하기
+        </PillButton>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 11. 07. 나의 취향                                                    */
+/* ------------------------------------------------------------------ */
+
+function MyPageScreen({ records, keywords, userFreq, hasQuizResult, startQuiz, openDetail, onReset, goRoot }) {
+  const [confirmingReset, setConfirmingReset] = useState(false);
+
+  const combinedFreq = useMemo(() => computeCombinedFreq(userFreq, records), [userFreq, records]);
+  const displayKeywords = useMemo(
+    () => (records.length > 0 ? topKeywords(combinedFreq, 3) : keywords),
+    [combinedFreq, records, keywords]
+  );
+  const clues = useMemo(() => buildClues(combinedFreq, records), [combinedFreq, records]);
+  // "취향 단서"에는 자동 생성 문장(두 번째 것)과 함께, 사용자가 직접 남긴
+  // "가장 좋았던 순간" 기록도 그대로 보여준다 — 직접 쓴 말이 가장 진짜 단서니까.
+  const clueBullets = useMemo(() => {
+    const bullets = [];
+    if (clues.length > 1) bullets.push(clues[1]);
+    records.forEach((r) => {
+      if (r.bestMoment && r.bestMoment.trim()) {
+        bullets.push(`${r.expName} → "${r.bestMoment.trim()}"`);
+      }
+    });
+    return bullets.slice(0, 5);
+  }, [clues, records]);
+
+  const keywordStars = displayKeywords.map((k) => {
+    const weight = combinedFreq[k] || 0;
+    const stars = Math.max(1, Math.min(5, Math.round(2 + weight)));
+    return { tag: k, stars };
+  });
+
+  const categoryCount = {};
+  records.forEach((r) => {
+    categoryCount[r.category] = (categoryCount[r.category] || 0) + 1;
+  });
+  const topCategories = Object.entries(categoryCount)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([c]) => c);
+
+  const isEmpty = !hasQuizResult && records.length === 0;
+
+  return (
+    <div>
+      <TopBar title="나의 취향" />
+      <div className="px-6 pt-6 pb-10">
+        {isEmpty ? (
+          <div className="text-center py-16">
+            <p className="text-4xl mb-4">🧪</p>
+            <p className="text-sm text-gray-500 mb-6 leading-relaxed">
+              아직 취향 실험을 시작하지 않았어요.
+              <br />
+              작은 질문에 답하면서 나의 취향을 찾아보세요.
+            </p>
+            <PillButton onClick={startQuiz}>취향 실험 시작하기</PillButton>
+          </div>
+        ) : (
+          <>
+            {clues.length > 0 ? (
+              <p className="text-xl font-extrabold text-gray-900 leading-snug mb-1">"{clues[0]}"</p>
+            ) : (
+              <p className="text-base font-extrabold text-gray-900 leading-relaxed mb-1">
+                아직 발견된 단서가 많지 않아요.
+              </p>
+            )}
+            <p className="text-[11px] text-gray-400 mb-8">
+              정답이 아니라, 지금까지의 실험에서 발견한 느낌이에요.
+            </p>
+
+            {clueBullets.length > 0 && (
+              <div className="mb-8">
+                <p className="text-sm font-bold text-gray-900 mb-3">취향 단서</p>
+                <div className="flex flex-col gap-2.5">
+                  {clueBullets.map((c, i) => (
+                    <div key={i} className="bg-pink-50 rounded-2xl px-4 py-3.5">
+                      <p className="text-sm text-pink-700 leading-relaxed">{c}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {records.length >= 2 && (
+              <button
+                onClick={() => goRoot("subscribe")}
+                className="w-full flex items-center justify-between bg-gray-50 rounded-2xl px-4 py-3.5 mb-8 hover:bg-gray-100 transition"
+              >
+                <span className="text-xs text-gray-500">이 느낌, 꾸준히 확인해보고 싶다면</span>
+                <span className="text-xs font-semibold text-pink-500 whitespace-nowrap">정기 구독 알아보기 →</span>
+              </button>
+            )}
+
+            {keywordStars.length > 0 && (
+              <div className="mb-8">
+                <p className="text-sm font-bold text-gray-900 mb-3">취향 키워드</p>
+                <p className="text-[11px] text-gray-400 mb-3">
+                  자주 등장한 순서예요. 정답이 아니라 지금까지 발견된 단서예요.
+                </p>
+                <div className="flex flex-col gap-2.5">
+                  {keywordStars.map((k) => (
+                    <div key={k.tag} className="flex items-center justify-between bg-gray-50 rounded-2xl px-4 py-3">
+                      <span className="text-sm font-bold text-gray-800">{k.tag}</span>
+                      <StarRow value={k.stars} size="w-4 h-4" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {topCategories.length > 0 && (
+              <div className="mb-8">
+                <p className="text-sm font-bold text-gray-900 mb-3">관심이 높아진 카테고리</p>
+                <div className="flex gap-2 flex-wrap">
+                  {topCategories.map((c) => (
+                    <span key={c} className="text-xs font-semibold bg-pink-50 text-pink-600 px-3 py-1.5 rounded-full">
+                      {CATEGORY_EMOJI[c]} {c}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {records.length > 0 && (
+              <>
+                <div className="mb-8">
+                  <p className="text-sm font-bold text-gray-900 mb-3">내가 해본 실험</p>
+                  <div className="flex flex-col gap-2">
+                    {records.map((r) => (
+                      <button
+                        key={r.id}
+                        onClick={() => openDetail(r.expId)}
+                        className="w-full flex items-center justify-between bg-white border border-gray-100 rounded-2xl px-4 py-3 text-left hover:border-pink-200"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-gray-800">{r.expName}</p>
+                          <p className="text-[11px] text-gray-400">{r.date}</p>
+                        </div>
+                        <span className="text-[11px] font-semibold text-pink-600 bg-pink-50 px-2.5 py-1 rounded-full whitespace-nowrap">
+                          {reactionLabel(r)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mb-8">
+                  <p className="text-sm font-bold text-gray-900 mb-1">나의 반응</p>
+                  <p className="text-[11px] text-gray-400 mb-3">
+                    좋았던 것도, 아니었던 것도 모두 취향의 단서예요.
+                  </p>
+                  <div className="flex flex-col gap-3">
+                    {["다시 해보고 싶어요", "좋았어요", "생각보다 좋았어요", "나와는 조금 달랐어요"].map(
+                      (label) => {
+                        const group = records.filter((r) => reactionLabel(r) === label);
+                        if (group.length === 0) return null;
+                        return (
+                          <div key={label}>
+                            <p className="text-xs font-semibold text-gray-500 mb-1.5">{label}</p>
+                            <div className="flex gap-2 flex-wrap">
+                              {group.map((r) => (
+                                <span
+                                  key={r.id}
+                                  className="text-xs font-semibold bg-gray-100 text-gray-700 px-3 py-1.5 rounded-full"
+                                >
+                                  {r.expName}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      }
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {!hasQuizResult && (
+              <div className="mb-8 bg-gray-50 rounded-2xl px-4 py-4 text-center">
+                <p className="text-xs text-gray-500 mb-3">취향 질문에 아직 답하지 않았어요.</p>
+                <PillButton variant="ghost" onClick={startQuiz}>
+                  취향 질문 하러가기
+                </PillButton>
+              </div>
+            )}
+
+            <div className="pt-4 border-t border-gray-100">
+              {confirmingReset ? (
+                <div className="flex items-center gap-2">
+                  <PillButton variant="outline" className="flex-1" onClick={() => setConfirmingReset(false)}>
+                    취소
+                  </PillButton>
+                  <PillButton className="flex-1" onClick={onReset}>
+                    정말 초기화
+                  </PillButton>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setConfirmingReset(true)}
+                  className="text-[11px] text-gray-300 font-medium"
+                >
+                  기록 전체 초기화
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 12. 구독 안내 (무료 실험 → 유료 전환 지점, 결제 연동 없음)             */
+/* ------------------------------------------------------------------ */
+
+function SubscribeScreen({ onBack, onInterest }) {
+  return (
+    <div>
+      <TopBar title="더 깊게, 꾸준히" onBack={onBack} />
+      <div className="px-6 pt-6 pb-10">
+        <p className="text-sm text-gray-500 leading-relaxed mb-8">
+          무료로 실험하면서 발견한 단서를, 조금 더 꾸준히 이어가고 싶은 분들을 위한 옵션이에요.
+          지금까지 해본 실험은 앞으로도 전부 무료예요.
+        </p>
+
+        <div className="mb-5 bg-gray-50 rounded-2xl px-5 py-5">
+          <p className="text-xs font-bold text-pink-600 mb-1">정기 실험 구독</p>
+          <p className="text-sm font-bold text-gray-900 mb-2">
+            한 달에 2번, 자동으로 다음 실험을 추천받아요
+          </p>
+          <p className="text-xs text-gray-500 leading-relaxed mb-4">
+            잊지 않고 꾸준히 실험할 수 있도록 리마인드해드려요. 3개월 안에 나만의 취향 3가지를
+            발견하는 걸 목표로 해요.
+          </p>
+          <PillButton variant="outline" onClick={() => onInterest("subscription")} className="w-full">
+            관심 등록하기
+          </PillButton>
+        </div>
+
+        <div className="mb-5 bg-gray-50 rounded-2xl px-5 py-5">
+          <p className="text-xs font-bold text-pink-600 mb-1">취향 리포트</p>
+          <p className="text-sm font-bold text-gray-900 mb-2">
+            지금까지의 기록을 월간으로 정리해드려요
+          </p>
+          <p className="text-xs text-gray-500 leading-relaxed mb-4">
+            "정답"이 아니라, 그동안 쌓인 실험에서 발견한 단서를 한눈에 정리해서 보여드려요.
+          </p>
+          <PillButton variant="outline" onClick={() => onInterest("report")} className="w-full">
+            관심 등록하기
+          </PillButton>
+        </div>
+
+        <p className="text-[11px] text-gray-300 text-center leading-relaxed">
+          이 MVP 데모에는 실제 결제가 연결돼 있지 않아요.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(<TasteLabApp />);
+</script>
+
+<!-- 부트스트랩: Babel을 "classic" JSX 런타임으로 명시 실행 (자동 런타임의 react/jsx-runtime import 오류 방지) -->
+<script>
+  (function () {
+    var source = document.getElementById("app-source").textContent;
+    try {
+      var transformed = Babel.transform(source, {
+        presets: [["react", { runtime: "classic" }]],
+      }).code;
+      var script = document.createElement("script");
+      script.text = transformed;
+      document.body.appendChild(script);
+    } catch (err) {
+      document.getElementById("root").innerHTML =
+        '<div style="padding:24px;font-family:sans-serif;color:#b91c1c;">' +
+        '앱을 불러오는 중 오류가 발생했어요: ' + (err && err.message ? err.message : err) +
+        '</div>';
+      console.error(err);
+    }
+  })();
+</script>
+</body>
+</html>
